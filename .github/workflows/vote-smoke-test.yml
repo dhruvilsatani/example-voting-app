@@ -1,0 +1,69 @@
+name: vote smoke test
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke-test:
+    name: vote image serves GET / (200)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      IMAGE: vote:ci-${{ github.run_id }}
+      NAME: vote-ci
+      PORT: 8080
+
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Versions
+        run: |
+          echo "pr head: ${{ github.event.pull_request.head.sha }}"
+          git log -1 --format='tested: %H'
+          docker --version
+          docker buildx version
+
+      # no --target, so this builds the last stage (final)
+      - name: Build vote image
+        run: docker build -t "$IMAGE" -f vote/Dockerfile vote
+
+      - name: Start container
+        run: docker run -d --name "$NAME" -p "127.0.0.1:$PORT:80" "$IMAGE"
+
+      # gunicorn needs a few seconds before it accepts connections
+      - name: GET / should return 200
+        run: |
+          for i in $(seq 1 30); do
+            if [ "$(docker inspect -f '{{.State.Running}}' "$NAME")" != "true" ]; then
+              echo "::error::container exited before serving requests"
+              echo "### :x: container exited before serving requests. See the Container logs step." >> "$GITHUB_STEP_SUMMARY"
+              exit 1
+            fi
+
+            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "http://127.0.0.1:$PORT/" || true)
+            echo "try $i: $code"
+            if [ "$code" = "200" ]; then
+              echo "### :white_check_mark: vote image served \`GET /\` with HTTP 200 (try $i)" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 2
+          done
+
+          echo "::error::no 200 from / after 30 tries (last: $code)"
+          echo "### :x: no HTTP 200 from \`GET /\` after 30 tries (last: $code). See the Container logs step." >> "$GITHUB_STEP_SUMMARY"
+          exit 1
+
+      - name: Container logs
+        if: failure()
+        run: |
+          docker ps -a --filter "name=$NAME"
+          docker logs "$NAME" || true
+
+      - name: Cleanup
+        if: always()
+        run: docker rm -f "$NAME" || true
