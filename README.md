@@ -45,18 +45,20 @@ docker logs vote-smoke; docker rm -f vote-smoke
 
 ## Tested on
 
-<!-- from the "Versions" step of the green run -->
-- PR head: `<fill in>`
-- merge commit tested: `<fill in>`
-- ubuntu-24.04 runner, Docker `<fill in>`, Buildx `<fill in>`
-- PR: <fill in>
-- green run: <fill in>
+- PR head: `6bbae98d1b82280f294a5b50d998b8962f4c8473`
+- merge commit tested: `9f84023ccfc27f75002103fa50371acac65b3fd4`
+- ubuntu-24.04 runner, Docker `28.0.4`, Buildx `v0.39.1`
+- PR: https://github.com/dhruvilsatani/example-voting-app/pull/1
+- green run: https://github.com/dhruvilsatani/example-voting-app/actions/runs/49160402359
 
 ## Notes from getting it working
 
 I went with a retry loop instead of `docker run` + a fixed `sleep`. A fixed sleep is a guess either way. Too short and the check fails randomly while gunicorn is still booting its workers, too long and every run wastes time. Retrying until a 200 (with a hard limit) is quicker when things are fine and still ends when they're not.
 
-<!-- add the red demo here: what you broke, what the run showed, link to the red run -->
+To check that the check actually catches a broken image, I changed the gunicorn entrypoint in `vote/Dockerfile` from `app:app` to `app:missing` and pushed it to the PR. The image still built without problems, but the container exited right after starting, so the check went red with `container exited before serving requests` and the "Container logs" step printed gunicorn's error. That points at container startup, not the app code or the check itself. I reverted it in the next commit and the check went green again.
+Red run: https://github.com/dhruvilsatani/example-voting-app/actions/runs/49160277358
+
+The first runs also showed a warning that `actions/checkout@v4` targets Node.js 20, which GitHub is deprecating, so I bumped it to `actions/checkout@v5`.
 
 ## Limitation
 
